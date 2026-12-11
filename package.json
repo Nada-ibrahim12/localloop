@@ -1,0 +1,21 @@
+{
+  "name": "localloop",
+  "version": "1.0.0",
+  "description": "Hyperlocal community skill & tool sharing API",
+  "license": "ISC",
+  "author": "",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0"
+  },
+   "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
