@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import listingsRouter from "./routes/listings.js";
 import authRouter from "./routes/auth.js";
+import requestsRouter from "./routes/requests.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -14,6 +15,7 @@ app.get("/", (req, res) => {
 
 app.use("/listings", listingsRouter);
 app.use("/auth", authRouter);
+app.use("/requests", requestsRouter);
 
 app.use((req, res) => {
     res.status(404).json({ error: `Cannot ${req.method} ${req.originalUrl}` });

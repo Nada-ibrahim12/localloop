@@ -1,19 +1,12 @@
 import express from "express";
 import pool from "../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { isUuid } from "../utils/validate.js";
 
 const router = express.Router();
 
 const editableFields = ["title", "type", "description", "ownerName"];
 const columnMap = { ownerName: "owner_name" };
-
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isUuid(value) {
-    return typeof value === "string" && UUID_REGEX.test(value);
-}
-
 
 router.get("/", async (req, res) => {
     const result = await pool.query(
@@ -153,4 +146,48 @@ router.delete("/:id", authMiddleware, async (req, res) => {
     res.status(204).end();
 });
 
+router.post("/:id/requests", authMiddleware, async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: "Invalid listing id" });
+    }
+
+    const listing = await pool.query(
+        "SELECT id, owner_id FROM listings WHERE id = $1",
+        [req.params.id]
+    );
+    if (listing.rows.length === 0) {
+        return res.status(404).json({ error: "Listing not found" });
+    }
+
+    if (listing.rows[0].owner_id === req.user.userId) {
+        return res.status(400).json({ error: "You cannot request your own listing" });
+    }
+
+    const { dueDate } = req.body;
+    if (dueDate !== undefined && dueDate !== null) {
+        if (typeof dueDate !== "string" || isNaN(Date.parse(dueDate))) {
+            return res.status(400).json({ error: "Invalid dueDate format (use ISO 8601)" });
+        }
+    }
+
+    const duplicate = await pool.query(
+        "SELECT id FROM borrow_requests WHERE listing_id = $1 AND requester_id = $2 AND status IN ('pending', 'approved', 'active')",
+        [req.params.id, req.user.userId]
+    );
+    if (duplicate.rows.length > 0) {
+        return res.status(409).json({ error: "You already have an open request for this listing" });
+    }
+
+    const result = await pool.query(
+        `INSERT INTO borrow_requests (listing_id, requester_id, owner_id, status, due_date)
+         VALUES ($1, $2, $3, 'pending', $4)
+         RETURNING id, listing_id, requester_id, owner_id, status, requested_at, due_date, resolved_at, created_at`,
+        [req.params.id, req.user.userId, listing.rows[0].owner_id, dueDate || null]
+    );
+
+    res.status(201).json({
+        message: "Borrow request created",
+        request: result.rows[0],
+    });
+});
 export default router;
