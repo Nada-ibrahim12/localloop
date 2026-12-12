@@ -1,5 +1,6 @@
 import express from "express";
 import pool from "../db.js";
+import { authMiddleware } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -36,7 +37,7 @@ router.get("/:id", async (req, res) => {
     res.json(result.rows[0]);
 });
 
-router.post("/", async (req, res) => {
+router.post("/", authMiddleware, async (req, res) => {
     const { title, type, description, ownerName } = req.body;
 
     if (!title || !type || !description || !ownerName) {
@@ -56,10 +57,10 @@ router.post("/", async (req, res) => {
     }
 
     const result = await pool.query(
-        `INSERT INTO listings (title, type, description, owner_name)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, title, type, description, owner_name, created_at`,
-        [title, type, description, ownerName]
+        `INSERT INTO listings (title, type, description, owner_name, owner_id)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, title, type, description, owner_name, owner_id, created_at`,
+        [title, type, description, ownerName, req.user.userId]
     );
 
     res.status(201).json({
@@ -68,17 +69,20 @@ router.post("/", async (req, res) => {
     });
 });
 
-router.patch("/:id", async (req, res) => {
+router.patch("/:id", authMiddleware, async (req, res) => {
     if (!isUuid(req.params.id)) {
         return res.status(400).json({ error: "Invalid listing id" });
     } 
     
     const existing = await pool.query(
-        "SELECT id FROM listings WHERE id = $1",
+        "SELECT id, owner_id FROM listings WHERE id = $1",
         [req.params.id]
     );
     if (existing.rows.length === 0) {
         return res.status(404).json({ error: "Listing not found" });
+    }
+    if (existing.rows[0].owner_id !== req.user.userId) {
+        return res.status(403).json({ error: "You can only modify your own listings" });
     }
 
     if ("id" in req.body || "createdAt" in req.body || "created_at" in req.body) {
@@ -125,18 +129,27 @@ router.patch("/:id", async (req, res) => {
     });
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", authMiddleware, async (req, res) => {
     if (!isUuid(req.params.id)) {
         return res.status(400).json({ error: "Invalid listing id" });
     } 
+    const existing = await pool.query(
+        "SELECT id, owner_id FROM listings WHERE id = $1",
+        [req.params.id]
+    );
     
+    if (existing.rows.length === 0) {
+        return res.status(404).json({ error: "Listing not found" });
+    }
+    if (existing.rows[0].owner_id !== req.user.userId) {
+        return res.status(403).json({ error: "You can only modify your own listings" });
+    }
     const result = await pool.query(
         "DELETE FROM listings WHERE id = $1 RETURNING id",
         [req.params.id]
     );
-    if (result.rowCount === 0) {
-        return res.status(404).json({ error: "Listing not found" });
-    }
+
+    console.log(`Deleted listing with id: ${result.rows[0].id}`);
     res.status(204).end();
 });
 
